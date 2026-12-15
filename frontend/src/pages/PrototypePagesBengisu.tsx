@@ -1,5 +1,5 @@
 import {useState} from 'react';
-import {Link} from 'react-router-dom';
+import {Link, useSearchParams} from 'react-router-dom';
 import {periods,initialRules} from '../mocks/academicCalendarData';
 import type {ReactNode} from 'react';
 // BENGISU EKLERI: seçili işlevler ayrı modülde; PrototypePages.tsx özgün ve değişmeden korunmuştur.
@@ -40,7 +40,130 @@ function splitRooms(value:string){return [...new Set(value.split(/[,;\-]+/).map(
 function staffMap(value?:string):Record<string,string>{return Object.fromEntries((value||'').split(';').map(x=>x.split(':').map(v=>v.trim())).filter(x=>x.length===2&&x[0]&&x[1]))}
 function dates(start:string,end:string){const result:string[]=[];const d=new Date(start+'T12:00:00Z');while(d.toISOString().slice(0,10)<=end&&result.length<370){result.push(d.toISOString().slice(0,10));d.setUTCDate(d.getUTCDate()+1)}return result}
 function eligible(p:typeof periods[number],rules:typeof initialRules,weekend=true){return dates(p.start,p.end).filter(d=>!['ÖSYM','Resmî tatil','Komisyon kapalı'].includes(rules[d]?.type||'')&&(weekend||![0,6].includes(new Date(d+'T12:00:00').getDay()))).sort((a,b)=>{const penalty=(d:string)=>([0,6].includes(new Date(d+'T12:00:00').getDay())?1:0)+(rules[d]?.type==='Açık öğretim'?2:0);return penalty(a)-penalty(b)||a.localeCompare(b)})}
-export function Planning(){const [data]=useStored('periods',periods);const [id]=useStored('period',2);const p=data.find(x=>x.id===id)||data[0];const [rules]=useStored('rules',initialRules);const [mode,setMode]=useStored('mode','SIKI');const [days,setDays]=useState(5);const [weekend,setWeekend]=useState(true);const [start,setStart]=useState('09:00');const [end,setEnd]=useState('17:00');const [gap,setGap]=useState('30');const [exams,setExams]=useStored('exams',demoExams);const [,setStatus]=useStored('status','Taslak');const [msg,setMsg]=useState('');const [failureDemo,setFailureDemo]=useState(false);const available=eligible(p,rules,weekend);function generate(){const allowed=mode==='SIKI'?available.slice(0,days):available;const locked=exams.filter(x=>x.locked);if(locked.some(x=>!allowed.includes(x.date))){setMsg('Kilitli sınav seçili günlere sığmıyor.');return}const next=[...locked];let missed=0;for(const [i,c] of courseRows.entries()){if(next.some(x=>x.name===c[1]))continue;const grade=Number(c[2]);const time=['09:00','11:00','13:00','15:00'][grade-1];const date=allowed.find(d=>!(d===p.common&&grade===1)&&!next.some(x=>x.date===d&&x.grade===grade));if(!date||time<start||Number(time.slice(0,2))+1>Number(end.slice(0,2))){missed++;continue}next.push({id:100+i,name:c[1],grade,date,time,rooms:c[5]==='BİLMER'?'BİLMER LAB3':c[5]==='Laboratuvar'?'LAB2':['209','210','211','212'][grade-1],locked:false})}invalidate('Program yeniden oluşturuldu',exams);write('bengisu-settings',{start,end,gap:Number(gap),weekend});setExams(next);setStatus('Taslak');setMsg(`${next.length} temsili sınav oluşturuldu. ${missed} sınav yerleştirilemedi. Bu sonuç optimizasyon değildir.`)}return <><Header title="Sınav Programı Oluştur" desc={`${p.term} ${p.type} · ${p.start} – ${p.end}`}/><Note>Demo planlama, kapalı günleri ve ortak ders gününü dikkate alır. Gerçek öğrenci, salon ve gözetmen kısıtları OR-Tools aşamasında uygulanacaktır.</Note><div className={panel+' space-y-4'}><div className="grid grid-cols-2 gap-3">{['SIKI','ESNEK'].map(x=><button key={x} className={'text-left border rounded-lg p-4 '+(mode===x?'border-blue-700 bg-blue-50':'border-slate-200')} onClick={()=>setMode(x)}><strong>{x} mod</strong><p className="text-sm">{x==='SIKI'?'En fazla 2 sınav/gün; seçilen gün sayısı':'En fazla 1 sınav/gün; akademik takvim'}</p></button>)}</div>{mode==='SIKI'&&<label>Gün sayısı<input type="number" min={1} max={30} className={field} value={days} onChange={e=>setDays(Number(e.target.value))}/></label>}<div className="grid grid-cols-3 gap-3"><label>Başlangıç<input type="time" className={field} value={start} onChange={e=>setStart(e.target.value)}/></label><label>Bitiş<input type="time" className={field} value={end} onChange={e=>setEnd(e.target.value)}/></label><label>Ara (dk)<select className={field} value={gap} onChange={e=>setGap(e.target.value)}>{[30,45,60].map(x=><option key={x}>{x}</option>)}</select></label></div><p className="text-sm">Varsayılan saatler: 1. sınıf 09:00 · 2. sınıf 11:00 · 3. sınıf 13:00 · 4. sınıf 15:00</p><label className="block"><input type="checkbox" checked={weekend} onChange={e=>setWeekend(e.target.checked)}/> Gerektiğinde hafta sonu kullanılabilsin</label><p className="text-sm text-slate-500">Uygun gün sayısı: {available.length} · Öğle arası 12:00–13:00 · Ara süresi ayarı prototipte gösterim amaçlıdır.</p><button className={btn} onClick={generate}>Örnek Program Oluştur</button><button className={secondary+' ml-2'} onClick={()=>setFailureDemo(!failureDemo)}>{failureDemo?'Örnek uyarıyı gizle':'Başarısız planlama senaryosu'}</button>{failureDemo&&<div className="border border-amber-200 bg-amber-50 p-4 rounded-lg space-y-2"><p className="font-bold">{mode} — Örnek başarısız sonuç</p><p>{mode==='SIKI'?'Örnek: 5 güne sığmadı; bu senaryoda en az 7 gün gerekir.':'Örnek: takvimde 8 uygun gün var; 2 ek gün gerekiyor.'}</p><p className="text-sm">Yerleştirilemeyen sınav: Örnek ders A — uygun gün yok.</p><p className="text-xs">Sabit sunum senaryosu; seçili verilerden hesaplanmış minimum süre değildir.</p></div>}{msg&&<p className="bg-blue-50 p-3 rounded">{msg} <Link className="underline" to="/schedule">Programı aç</Link></p>}</div></>}
+
+export function Planning(){
+  const [searchParams] = useSearchParams();
+  const [data] = useStored('periods', periods);
+  const [id] = useStored('period', 2);
+
+  const selectedTerm = searchParams.get('term');
+  const selectedType = searchParams.get('type');
+
+  const termName =
+    selectedTerm === 'guz' ? 'Güz' :
+    selectedTerm === 'bahar' ? 'Bahar' : null;
+
+  const typeName =
+    selectedType === 'vize' ? 'Vize' :
+    selectedType === 'final' ? 'Final' :
+    selectedType === 'butunleme' ? 'Bütünleme' : null;
+
+  const p = data.find(
+    x => x.term === termName && x.type === typeName
+  ) || data.find(x => x.id === id) || data[0];
+
+  const [rules] = useStored('rules', initialRules);
+  const [mode, setMode] = useStored('mode', 'SIKI');
+  const [days, setDays] = useState(5);
+  const [weekend, setWeekend] = useState(true);
+  const [start, setStart] = useState('09:00');
+  const [end, setEnd] = useState('17:00');
+  const [gap, setGap] = useState('30');
+  const [exams, setExams] = useStored('exams', demoExams);
+  const [, setStatus] = useStored('status', 'Taslak');
+  const [msg, setMsg] = useState('');
+  const [failureDemo, setFailureDemo] = useState(false);
+
+  const available = eligible(p, rules, weekend);
+
+  function generate(){
+    const allowed = mode === 'SIKI' ? available.slice(0, days) : available;
+    const locked = exams.filter(x => x.locked);
+
+    if(locked.some(x => !allowed.includes(x.date))){
+      setMsg('Kilitli sınav seçili günlere sığmıyor.');
+      return;
+    }
+
+    const next = [...locked];
+    let missed = 0;
+
+    for(const [i, c] of courseRows.entries()){
+      if(next.some(x => x.name === c[1])) continue;
+
+      const grade = Number(c[2]);
+      const time = ['09:00', '11:00', '13:00', '15:00'][grade - 1];
+      const date = allowed.find(d =>
+        !(d === p.common && grade === 1) &&
+        !next.some(x => x.date === d && x.grade === grade)
+      );
+
+      if(!date || time < start || Number(time.slice(0, 2)) + 1 > Number(end.slice(0, 2))){
+        missed++;
+        continue;
+      }
+
+      next.push({
+        id: 100 + i,
+        name: c[1],
+        grade,
+        date,
+        time,
+        rooms: c[5] === 'BİLMER' ? 'BİLMER LAB3' :
+          c[5] === 'Laboratuvar' ? 'LAB2' :
+          ['209', '210', '211', '212'][grade - 1],
+        locked: false
+      });
+    }
+
+    setExams(next);
+    setStatus('Taslak');
+    setMsg(`${next.length} temsili sınav oluşturuldu. ${missed} sınav yerleştirilemedi. Bu sonuç optimizasyon değildir.`);
+  }
+
+  return <>
+    <Header title="Sınav Programı Oluştur" desc={`${p.term} ${p.type} · ${p.start} – ${p.end}`} />
+    <Note>Demo planlama, kapalı günleri ve ortak ders gününü dikkate alır. Gerçek öğrenci, salon ve gözetmen kısıtları OR-Tools aşamasında uygulanacaktır.</Note>
+
+    <div className={panel + ' space-y-4'}>
+      <div className="grid grid-cols-2 gap-3">
+        {['SIKI', 'ESNEK'].map(x =>
+          <button key={x} className={'text-left border rounded-lg p-4 ' + (mode === x ? 'border-blue-700 bg-blue-50' : 'border-slate-200')} onClick={() => setMode(x)}>
+            <strong>{x} mod</strong>
+            <p className="text-sm">{x === 'SIKI' ? 'En fazla 2 sınav/gün; seçilen gün sayısı' : 'En fazla 1 sınav/gün; akademik takvim'}</p>
+          </button>
+        )}
+      </div>
+
+      {mode === 'SIKI' && <label>Gün sayısı
+        <input type="number" min={1} max={30} className={field} value={days} onChange={e => setDays(Number(e.target.value))} />
+      </label>}
+
+      <div className="grid grid-cols-3 gap-3">
+        <label>Başlangıç<input type="time" className={field} value={start} onChange={e => setStart(e.target.value)} /></label>
+        <label>Bitiş<input type="time" className={field} value={end} onChange={e => setEnd(e.target.value)} /></label>
+        <label>Ara (dk)<select className={field} value={gap} onChange={e => setGap(e.target.value)}>{[30, 45, 60].map(x => <option key={x}>{x}</option>)}</select></label>
+      </div>
+
+      <p className="text-sm">Varsayılan saatler: 1. sınıf 09:00 · 2. sınıf 11:00 · 3. sınıf 13:00 · 4. sınıf 15:00</p>
+      <label className="block"><input type="checkbox" checked={weekend} onChange={e => setWeekend(e.target.checked)} /> Gerektiğinde hafta sonu kullanılabilsin</label>
+      <p className="text-sm text-slate-500">Uygun gün sayısı: {available.length} · Öğle arası 12:00–13:00 · Ara süresi ayarı prototipte gösterim amaçlıdır.</p>
+
+      <button className={btn} onClick={generate}>Örnek Program Oluştur</button>
+      <button className={secondary + ' ml-2'} onClick={() => setFailureDemo(!failureDemo)}>{failureDemo ? 'Örnek uyarıyı gizle' : 'Başarısız planlama senaryosu'}</button>
+
+      {failureDemo && <div className="border border-amber-200 bg-amber-50 p-4 rounded-lg space-y-2">
+        <p className="font-bold">{mode} — Örnek başarısız sonuç</p>
+        <p>{mode === 'SIKI' ? 'Örnek: 5 güne sığmadı; bu senaryoda en az 7 gün gerekir.' : 'Örnek: takvimde 8 uygun gün var; 2 ek gün gerekiyor.'}</p>
+        <p className="text-sm">Yerleştirilemeyen sınav: Örnek ders A — uygun gün yok.</p>
+        <p className="text-xs">Sabit sunum senaryosu; seçili verilerden hesaplanmış minimum süre değildir.</p>
+      </div>}
+
+      {msg && <p className="bg-blue-50 p-3 rounded">{msg} <Link className="underline" to="/schedule">Programı aç</Link></p>}
+    </div>
+  </>;
+}
+
 export function Schedule(){const [exams,setExams]=useStored('exams',demoExams);const [,setStatus]=useStored('status','Taslak');const [edit,setEdit]=useState<Exam|null>(null);const [error,setError]=useState('');const [view,setView]=useState<'table'|'calendar'>('table');const context=ruleContext(exams);const staff=context.staff;const issues=allIssues(context,true);
  function open(e:Exam){setEdit({...e});setError('')}
  function commit(e:Exam){const result=validate(e,context);if(result.errors.length){setError(result.errors.join(' · '));if(!edit)alert(result.errors.join('\n'));return;}const previous=exams.find(x=>x.id===e.id);if(JSON.stringify(previous)===JSON.stringify(e)){setEdit(null);return;}if(result.warnings.length&&!window.confirm(result.warnings.join('\n')+'\n\nUyarılara rağmen kaydedilsin mi?'))return;invalidate(e.name+' düzenlendi',exams);setExams(exams.map(x=>x.id===e.id?e:x));setStatus('Taslak');setEdit(null);setError('');}
