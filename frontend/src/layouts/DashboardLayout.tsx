@@ -25,7 +25,6 @@ const menus = [
     { name: "Görev Dağılımı", path: "/assignments" },
   ]},
   { name: "Sınav Planlama", children: [
-    { name: "Program Oluşturma", path: "/planning" },
     { name: "SIKI / ESNEK Karşılaştırma", path: "/comparison" },
     { name: "Sınav Programı", path: "/schedule" },
     { name: "Çakışma Kontrolü", path: "/conflicts" },
